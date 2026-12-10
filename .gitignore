@@ -1,0 +1,21 @@
+# Python
+backend/.venv/
+**/__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+
+# Nuxt / Node
+frontend/node_modules/
+frontend/.nuxt/
+frontend/.output/
+frontend/.nitro/
+frontend/.cache/
+frontend/dist/
+
+# Excel temporary lock files
+~$*
+
+# Logs
+logs/
+*.log

@@ -1,0 +1,77 @@
+<template>
+  <section class="card">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title">Análisis Diferencial, Derivadas y Avance de Fase</h2>
+        <p class="card-subtitle">
+          {{ activeStrategy.describe(result) }}
+        </p>
+      </div>
+
+      <div class="tab-group" role="tablist">
+        <button
+          v-for="strategy in strategies"
+          :key="strategy.key"
+          type="button"
+          class="tab-btn"
+          :class="{ active: activeKey === strategy.key }"
+          @click="activeKey = strategy.key"
+        >
+          {{ strategy.label }}
+        </button>
+      </div>
+    </div>
+
+    <ClientOnly>
+      <div ref="chartEl" class="chart-box-secondary" />
+      <template #fallback>
+        <div class="chart-box-secondary chart-placeholder">Cargando gráfica sincronizada...</div>
+      </template>
+    </ClientOnly>
+  </section>
+</template>
+
+<script setup lang="ts">
+import { DEFAULT_SECONDARY_CHART_STRATEGIES } from '~/services/charts/secondaryChartStrategies'
+import type { SecondaryChartKey, SecondaryChartStrategy } from '~/types/contracts'
+import type { ThermalAnalysisResponse } from '~/types/thermal'
+
+const props = withDefaults(
+  defineProps<{
+    result: ThermalAnalysisResponse
+    breakOnGaps?: boolean
+    strategies?: readonly SecondaryChartStrategy[]
+  }>(),
+  {
+    breakOnGaps: true,
+    strategies: () => DEFAULT_SECONDARY_CHART_STRATEGIES,
+  }
+)
+
+const activeKey = ref<SecondaryChartKey>(props.strategies[0]?.key ?? 'delta')
+const chartEl = ref<HTMLElement | null>(null)
+const { theme } = useTheme()
+
+const activeStrategy = computed<SecondaryChartStrategy>(() => {
+  return props.strategies.find((s) => s.key === activeKey.value) ?? props.strategies[0]!
+})
+
+const { updateChart } = useSyncedEChart(chartEl, () =>
+  activeStrategy.value.buildOption(props.result, props.breakOnGaps, theme.value)
+)
+
+watch([() => props.result, activeKey, () => props.breakOnGaps, theme], () => {
+  updateChart()
+})
+</script>
+
+<style scoped>
+.chart-placeholder {
+  display: grid;
+  place-items: center;
+  color: var(--text-soft);
+  font-size: 0.88rem;
+  background: var(--surface-subtle);
+  border-radius: var(--radius-md);
+}
+</style>
