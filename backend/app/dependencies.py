@@ -5,8 +5,13 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-from app.domain.interfaces import SampleCatalogRepository, TabularDataReader
+from app.domain.interfaces import (
+    DatasetCacheRepository,
+    SampleCatalogRepository,
+    TabularDataReader,
+)
 from app.infrastructure.csv_reader import PolarsCsvReader
+from app.infrastructure.dataset_cache import InMemoryPolarsDatasetCache
 from app.infrastructure.excel_reader import PolarsExcelReader
 from app.infrastructure.sample_repository import FileSystemSampleRepository
 from app.infrastructure.tabular_reader_registry import CompositeTabularReader
@@ -71,6 +76,11 @@ def get_tabular_reader() -> TabularDataReader:
 
 
 @lru_cache(maxsize=1)
+def get_dataset_cache() -> DatasetCacheRepository:
+    return InMemoryPolarsDatasetCache(max_entries=12, ttl_seconds=1800.0)
+
+
+@lru_cache(maxsize=1)
 def get_sample_repository() -> SampleCatalogRepository:
     return FileSystemSampleRepository(sample_dir=SAMPLE_DIR, catalog=DEFAULT_SAMPLE_CATALOG)
 
@@ -80,6 +90,7 @@ def get_inspection_service() -> ExcelInspectionService:
     return ExcelInspectionService(
         reader=get_tabular_reader(),
         column_mapper=HeuristicColumnMapper(),
+        dataset_cache=get_dataset_cache(),
     )
 
 

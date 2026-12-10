@@ -154,6 +154,23 @@ export class DualPt100MainChartBuilder implements MainChartOptionBuilder {
       })
     }
 
+    if (config.pickStartTimeS !== null && config.pickStartTimeS !== undefined) {
+      markLines.push({
+        name: 'Inicio selección',
+        xAxis: config.pickStartTimeS,
+        lineStyle: { color: '#f59e0b', type: 'dashed', width: 2.2 },
+        label: {
+          formatter: `Clic 1: ${config.pickStartTimeS.toFixed(1)} s`,
+          color: '#d97706',
+          fontWeight: 700,
+          backgroundColor: palette.labelPillBg,
+          padding: [2, 6],
+          borderRadius: 4,
+          position: 'insideEndTop',
+        },
+      })
+    }
+
     const chartSeries: any[] = [
       {
         name: 'Pt100 Sustancia (suavizada)',

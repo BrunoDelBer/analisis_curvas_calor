@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time as pytime
 from datetime import datetime, time
 from typing import Any, Literal
 
@@ -7,10 +8,12 @@ import numpy as np
 import polars as pl
 
 from app.domain.interfaces import (
+    CachedTableEntry,
     CalibrationEvaluator,
     ColumnMapper,
     DataExporter,
     DataQualityAnalyzer,
+    DatasetCacheRepository,
     ExcelSource,
     LatentHeatEstimator,
     PhaseEventStrategy,
@@ -31,16 +34,18 @@ from app.schemas import (
 
 
 class ExcelInspectionService:
-    """SRP / DIP: inspecciona estructura, hojas, vista previa y mapeo sugerido de Excel/CSV."""
+    """SRP / DIP: inspecciona estructura, hojas, vista previa y cachea el DataFrame Polars."""
 
     def __init__(
         self,
         reader: TabularDataReader,
         column_mapper: ColumnMapper,
+        dataset_cache: DatasetCacheRepository | None = None,
         preview_limit: int = 10,
     ) -> None:
         self._reader = reader
         self._column_mapper = column_mapper
+        self._dataset_cache = dataset_cache
         self._preview_limit = preview_limit
 
     def inspect(
@@ -58,6 +63,17 @@ class ExcelInspectionService:
         detected_unit = self._column_mapper.detect_time_unit(df, mapping.time_col)
         file_format = detect_file_format(source, filename=filename)
 
+        dataset_id = ""
+        if self._dataset_cache is not None:
+            entry = self._dataset_cache.put(
+                filename=filename,
+                file_format=file_format,
+                sheet_names=sheet_names,
+                selected_sheet=selected_sheet,
+                frame=df,
+            )
+            dataset_id = entry.dataset_id
+
         preview_rows: list[dict[str, Any]] = []
         for row in df.head(self._preview_limit).to_dicts():
             clean_row: dict[str, Any] = {}
@@ -71,6 +87,7 @@ class ExcelInspectionService:
             preview_rows.append(clean_row)
 
         return ExcelInspectResponse(
+            dataset_id=dataset_id,
             filename=filename,
             file_format=file_format,
             sheet_names=sheet_names,
@@ -112,15 +129,29 @@ class ThermalAnalysisService:
 
     def analyze(
         self,
-        source: ExcelSource,
+        source: ExcelSource | None,
         filename: str,
         params: AnalysisParams,
+        cached_entry: CachedTableEntry | None = None,
     ) -> tuple[ThermalAnalysisResponse, pl.DataFrame]:
-        raw_df, _, selected_sheet = self._reader.read_table(
-            source,
-            sheet_name=params.sheet_name,
-            filename=filename,
-        )
+        started = pytime.perf_counter()
+
+        if cached_entry is not None:
+            raw_df = cached_entry.frame
+            selected_sheet = cached_entry.selected_sheet
+            effective_filename = cached_entry.filename
+            cache_hit = True
+        else:
+            if source is None:
+                raise ValueError("Se requiere una fuente de datos o una entrada en caché válida.")
+            raw_df, _, selected_sheet = self._reader.read_table(
+                source,
+                sheet_name=params.sheet_name,
+                filename=filename,
+            )
+            effective_filename = filename
+            cache_hit = False
+
         cleaned = self._cleaner.clean(raw_df, selected_sheet, params)
         signals = self._signal_processor.process(
             cleaned.frame,
@@ -188,8 +219,10 @@ class ThermalAnalysisService:
             pl.col("temp_bath").max().alias("bath_max"),
         ).to_dicts()[0]
 
+        elapsed_ms = round((pytime.perf_counter() - started) * 1000.0, 2)
+
         summary = DatasetSummary(
-            filename=filename,
+            filename=effective_filename,
             sheet_name=cleaned.sheet_name,
             mode=mode,
             total_rows_raw=cleaned.total_rows_raw,
@@ -207,6 +240,8 @@ class ThermalAnalysisService:
             used_smooth_window=signals.used_smooth_window,
             used_slope_threshold_c_per_min=plateau_bounds.used_slope_threshold_c_per_min,
             gap_threshold_s=params.gap_threshold_s,
+            cache_hit=cache_hit,
+            processing_time_ms=elapsed_ms,
             columns_used=cleaned.columns_used,
         )
 
@@ -226,11 +261,12 @@ class ThermalAnalysisService:
 
     def export_analyzed(
         self,
-        source: ExcelSource,
+        source: ExcelSource | None,
         filename: str,
         params: AnalysisParams,
+        cached_entry: CachedTableEntry | None = None,
     ) -> tuple[bytes, str, str]:
-        _, enriched_df = self.analyze(source, filename, params)
+        _, enriched_df = self.analyze(source, filename, params, cached_entry=cached_entry)
         payload = self._exporter.export(enriched_df)
         return payload, self._exporter.media_type, self._exporter.file_extension
 

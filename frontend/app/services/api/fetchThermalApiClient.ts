@@ -20,13 +20,18 @@ export class FetchThermalApiClient implements ThermalApiGateway {
 
   private buildFormData(
     source: ExcelSourceInput,
-    params?: Partial<AnalysisRequestConfig>
+    params?: Partial<AnalysisRequestConfig>,
+    preferCache = false
   ): FormData {
     const fd = new FormData()
-    if (source.file) {
+    if (preferCache && source.datasetId) {
+      fd.append('dataset_id', source.datasetId)
+    } else if (source.file) {
       fd.append('file', source.file)
     } else if (source.sampleId) {
       fd.append('sample_id', source.sampleId)
+    } else if (source.datasetId) {
+      fd.append('dataset_id', source.datasetId)
     }
 
     if (params) {
@@ -100,7 +105,7 @@ export class FetchThermalApiClient implements ThermalApiGateway {
     source: ExcelSourceInput,
     params: AnalysisRequestConfig
   ): Promise<ThermalAnalysisResponse> {
-    const fd = this.buildFormData(source, params)
+    const fd = this.buildFormData(source, params, true)
     return await $fetch<ThermalAnalysisResponse>(`${this.baseUrl}/api/excel/analyze`, {
       method: 'POST',
       body: fd,
@@ -112,7 +117,7 @@ export class FetchThermalApiClient implements ThermalApiGateway {
     params: AnalysisRequestConfig,
     downloadName: string
   ): Promise<void> {
-    const fd = this.buildFormData(source, params)
+    const fd = this.buildFormData(source, params, true)
     const response = await fetch(`${this.baseUrl}/api/excel/export-csv`, {
       method: 'POST',
       body: fd,

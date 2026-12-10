@@ -58,6 +58,28 @@ function buildSharedBaseOption(
   }
 }
 
+function buildPickMarkLine(
+  pickStartTimeS: number | null | undefined,
+  palette: ChartThemePalette
+): any[] {
+  if (pickStartTimeS === null || pickStartTimeS === undefined) return []
+  return [
+    {
+      name: 'Inicio selección',
+      xAxis: pickStartTimeS,
+      lineStyle: { color: '#f59e0b', type: 'dashed', width: 2.2 },
+      label: {
+        formatter: `Clic 1: ${pickStartTimeS.toFixed(1)} s`,
+        color: '#d97706',
+        fontWeight: 700,
+        backgroundColor: palette.labelPillBg,
+        padding: [2, 5],
+        borderRadius: 4,
+      },
+    },
+  ]
+}
+
 /** OCP / LSP: Estrategia 1 — Curva diferencial ΔT = T_sustancia − T_baño */
 export class DeltaTChartStrategy implements SecondaryChartStrategy {
   readonly key: SecondaryChartKey = 'delta'
@@ -70,7 +92,8 @@ export class DeltaTChartStrategy implements SecondaryChartStrategy {
   buildOption(
     result: ThermalAnalysisResponse,
     breakOnGaps = true,
-    theme: ThemeMode = 'light'
+    theme: ThemeMode = 'light',
+    pickStartTimeS?: number | null
   ): EChartsOption {
     const palette = getChartThemePalette(theme)
     const dtData = buildGapAwarePoints(
@@ -103,7 +126,10 @@ export class DeltaTChartStrategy implements SecondaryChartStrategy {
           markLine: {
             silent: true,
             symbol: 'none',
-            data: [{ yAxis: 0, lineStyle: { color: palette.pointerLine, type: 'dashed' } }],
+            data: [
+              { yAxis: 0, lineStyle: { color: palette.pointerLine, type: 'dashed' } },
+              ...buildPickMarkLine(pickStartTimeS, palette),
+            ],
           },
         },
       ],
@@ -123,7 +149,8 @@ export class DerivativeChartStrategy implements SecondaryChartStrategy {
   buildOption(
     result: ThermalAnalysisResponse,
     breakOnGaps = true,
-    theme: ThemeMode = 'light'
+    theme: ThemeMode = 'light',
+    pickStartTimeS?: number | null
   ): EChartsOption {
     const palette = getChartThemePalette(theme)
     const gapThresh = result.summary.gap_threshold_s
@@ -162,7 +189,10 @@ export class DerivativeChartStrategy implements SecondaryChartStrategy {
           markLine: {
             silent: true,
             symbol: 'none',
-            data: [{ yAxis: 0, lineStyle: { color: palette.phaseColor, type: 'dashed', width: 1.4 } }],
+            data: [
+              { yAxis: 0, lineStyle: { color: palette.phaseColor, type: 'dashed', width: 1.4 } },
+              ...buildPickMarkLine(pickStartTimeS, palette),
+            ],
           },
         },
         {
@@ -193,7 +223,8 @@ export class PhaseFractionChartStrategy implements SecondaryChartStrategy {
   buildOption(
     result: ThermalAnalysisResponse,
     breakOnGaps = true,
-    theme: ThemeMode = 'light'
+    theme: ThemeMode = 'light',
+    pickStartTimeS?: number | null
   ): EChartsOption {
     const palette = getChartThemePalette(theme)
     const phaseData = buildGapAwarePoints(
@@ -204,6 +235,7 @@ export class PhaseFractionChartStrategy implements SecondaryChartStrategy {
     )
     const phaseLabel =
       result.summary.mode === 'cooling' ? 'Fracción solidificada f_s (%)' : 'Fracción fundida f_L (%)'
+    const pickLines = buildPickMarkLine(pickStartTimeS, palette)
 
     return {
       ...buildSharedBaseOption(palette),
@@ -228,6 +260,7 @@ export class PhaseFractionChartStrategy implements SecondaryChartStrategy {
           itemStyle: { color: palette.phaseColor },
           areaStyle: { color: palette.phaseArea },
           markArea: buildSharedMarkAreas(result, breakOnGaps, palette),
+          markLine: pickLines.length ? { silent: true, symbol: 'none', data: pickLines } : undefined,
         },
       ],
     }

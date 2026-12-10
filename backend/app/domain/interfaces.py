@@ -23,6 +23,18 @@ from app.schemas import (
 ExcelSource = bytes | Path
 
 
+@dataclass
+class CachedTableEntry:
+    dataset_id: str
+    filename: str
+    file_format: Literal["xlsx", "xlsm", "xls", "csv"]
+    sheet_names: list[str]
+    selected_sheet: str
+    frame: pl.DataFrame
+    created_at: float
+    last_accessed_at: float
+
+
 @dataclass(frozen=True)
 class CleanedDataset:
     frame: pl.DataFrame
@@ -214,3 +226,26 @@ class DataExporter(Protocol):
     file_extension: str
 
     def export(self, enriched_df: pl.DataFrame) -> bytes: ...
+
+
+class DatasetCacheRepository(Protocol):
+    """ISP / DIP: contrato de caché temporal de DataFrames Polars ya leídos."""
+
+    def put(
+        self,
+        filename: str,
+        file_format: Literal["xlsx", "xlsm", "xls", "csv"],
+        sheet_names: list[str],
+        selected_sheet: str,
+        frame: pl.DataFrame,
+    ) -> CachedTableEntry: ...
+
+    def get(
+        self,
+        dataset_id: str,
+        sheet_name: str | None = None,
+    ) -> CachedTableEntry | None: ...
+
+    def delete(self, dataset_id: str) -> None: ...
+
+    def size(self) -> int: ...

@@ -321,3 +321,65 @@ def test_api_analyze_and_export_csv() -> None:
     text = csv_resp.text
     assert "time_s,temp_substance,temp_bath,delta_t" in text
     assert "in_plateau" in text
+
+
+def test_polars_dataset_cache_lru_and_ttl() -> None:
+    import time
+    from app.infrastructure.dataset_cache import InMemoryPolarsDatasetCache
+
+    cache = InMemoryPolarsDatasetCache(max_entries=2, ttl_seconds=1.0)
+    df = pl.DataFrame({"a": [1, 2, 3]})
+    e1 = cache.put("f1.csv", "csv", ["CSV"], "CSV", df)
+    e2 = cache.put("f2.csv", "csv", ["CSV"], "CSV", df)
+    assert cache.size() == 2
+
+    # Acceder a e1 lo vuelve el más reciente; al insertar e3 debe evictarse e2
+    assert cache.get(e1.dataset_id) is not None
+    e3 = cache.put("f3.csv", "csv", ["CSV"], "CSV", df)
+    assert cache.get(e2.dataset_id) is None
+    assert cache.get(e1.dataset_id) is not None
+    assert cache.get(e3.dataset_id) is not None
+
+    # Expiración por TTL
+    time.sleep(1.1)
+    assert cache.get(e1.dataset_id) is None
+    assert cache.size() == 0
+
+
+def test_api_dataset_id_cache_hit_and_expired_fallback() -> None:
+    inspect_resp = client.post("/api/excel/inspect", data={"sample_id": "enfriamiento_pt100"})
+    assert inspect_resp.status_code == 200
+    dataset_id = inspect_resp.json()["dataset_id"]
+    assert len(dataset_id) >= 16
+
+    # Analizar usando únicamente dataset_id (sin re-enviar archivo ni sample_id)
+    analyze_resp = client.post(
+        "/api/excel/analyze",
+        data={
+            "dataset_id": dataset_id,
+            "time_col": "tiempo_s",
+            "time_start_s": "200",
+            "time_end_s": "550",
+        },
+    )
+    assert analyze_resp.status_code == 200
+    body = analyze_resp.json()
+    assert body["summary"]["cache_hit"] is True
+    assert body["summary"]["time_window_start_s"] >= 200.0
+    assert body["summary"]["time_window_end_s"] <= 550.0
+
+    # Exportar CSV desde caché por dataset_id
+    export_resp = client.post(
+        "/api/excel/export-csv",
+        data={"dataset_id": dataset_id, "time_col": "tiempo_s"},
+    )
+    assert export_resp.status_code == 200
+    assert "time_s,temp_substance" in export_resp.text
+
+    # dataset_id inexistente devuelve 404 DATASET_CACHE_EXPIRED
+    expired_resp = client.post(
+        "/api/excel/analyze",
+        data={"dataset_id": "id_inexistente_12345"},
+    )
+    assert expired_resp.status_code == 404
+    assert expired_resp.json()["detail"] == "DATASET_CACHE_EXPIRED"

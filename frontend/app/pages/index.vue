@@ -14,7 +14,7 @@
 
     <AnalysisControls
       v-model:config="config"
-      :can-analyze="Boolean(selectedFile || activeSampleId)"
+      :can-analyze="Boolean(selectedFile || activeSampleId || activeDatasetId)"
       :loading="loading"
       :full-duration-s="result?.summary.full_duration_s ?? null"
       @analyze="runAnalysis"
@@ -44,17 +44,28 @@
           </template>
         </span>
         <span>
-          Ventana: <strong class="mono">{{ result.summary.time_window_start_s.toFixed(0) }}s → {{ result.summary.time_window_end_s.toFixed(0) }}s</strong>
+          Ventana: <strong class="mono">{{ result.summary.time_window_start_s.toFixed(1) }}s → {{ result.summary.time_window_end_s.toFixed(1) }}s</strong>
           (de {{ result.summary.full_duration_s.toFixed(0) }}s · Δt ≈ {{ result.summary.sample_interval_s.toFixed(2) }}s)
         </span>
-        <span>
-          Umbral |dT/dt|: <strong class="mono">{{ result.summary.used_slope_threshold_c_per_min.toFixed(2) }} °C/min</strong>
+        <span class="mono">
+          ⚡ {{ result.summary.processing_time_ms.toFixed(0) }} ms
+          <strong>{{ result.summary.cache_hit ? '(caché Polars)' : '(lectura disco)' }}</strong>
         </span>
       </div>
 
       <MetricCards :result="result" />
-      <ThermalMainChart v-model:break-on-gaps="breakOnGaps" :result="result" />
-      <SecondaryCharts :result="result" :break-on-gaps="breakOnGaps" />
+      <ThermalMainChart
+        v-model:break-on-gaps="breakOnGaps"
+        :result="result"
+        :has-custom-range="hasCustomRange"
+        @select-range="handleChartRangeSelected"
+        @reset-range="handleResetRange"
+      />
+      <SecondaryCharts
+        :result="result"
+        :break-on-gaps="breakOnGaps"
+        @select-range="handleChartRangeSelected"
+      />
       <DataTablePreview :result="result" />
     </template>
 
@@ -68,6 +79,7 @@
 </template>
 
 <script setup lang="ts">
+import type { SelectedTimeRange } from '~/composables/useChartRangePicker'
 import type {
   AnalysisRequestConfig,
   ExcelInspectResponse,
@@ -78,9 +90,11 @@ import type {
 import { extractStructuredApiError } from '~/utils/formatters'
 
 const api = useThermalApi()
+const { cancelPicking } = useChartRangePicker()
 
 const samples = ref<SampleFileInfo[]>([])
 const activeSampleId = ref<string | null>(null)
+const activeDatasetId = ref<string | null>(null)
 const selectedFile = ref<File | null>(null)
 const inspection = ref<ExcelInspectResponse | null>(null)
 const result = ref<ThermalAnalysisResponse | null>(null)
@@ -108,7 +122,21 @@ const config = ref<AnalysisRequestConfig>({
   bath_offset_c: 0,
 })
 
+const hasCustomRange = computed(
+  () => config.value.time_start_s !== null || config.value.time_end_s !== null
+)
+
+function isCacheExpiredError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const anyErr = err as { data?: { detail?: string }; statusCode?: number; status?: number }
+  return (
+    anyErr.data?.detail === 'DATASET_CACHE_EXPIRED' ||
+    (anyErr.statusCode === 404 && anyErr.data?.detail === 'DATASET_CACHE_EXPIRED')
+  )
+}
+
 function resetPerDatasetOptions() {
+  cancelPicking()
   config.value.time_start_s = null
   config.value.time_end_s = null
   config.value.substance_offset_c = 0
@@ -119,6 +147,7 @@ function resetPerDatasetOptions() {
 
 function applyInspectionDefaults(info: ExcelInspectResponse) {
   inspection.value = info
+  activeDatasetId.value = info.dataset_id || null
   config.value.sheet_name = info.selected_sheet
   config.value.time_col = info.suggested_mapping.time_col
   config.value.reading_col = info.suggested_mapping.reading_col
@@ -128,12 +157,22 @@ function applyInspectionDefaults(info: ExcelInspectResponse) {
   config.value.smooth_window = info.row_count > 5000 ? 25 : 15
 }
 
+async function repopulateCache(): Promise<void> {
+  if (!selectedFile.value && !activeSampleId.value) return
+  const info = await api.inspectExcel(
+    { file: selectedFile.value, sampleId: activeSampleId.value },
+    config.value.sheet_name
+  )
+  activeDatasetId.value = info.dataset_id || null
+}
+
 async function handleFileSelect(file: File) {
   errorPayload.value = null
   result.value = null
   loading.value = true
   selectedFile.value = file
   activeSampleId.value = null
+  activeDatasetId.value = null
   config.value.reference_temp_c = null
   resetPerDatasetOptions()
   try {
@@ -153,6 +192,7 @@ async function handleSampleSelect(sampleId: string) {
   loading.value = true
   selectedFile.value = null
   activeSampleId.value = sampleId
+  activeDatasetId.value = null
   const sampleMeta = samples.value.find((s) => s.id === sampleId)
   config.value.reference_temp_c = sampleMeta?.expected_reference_c ?? null
   resetPerDatasetOptions()
@@ -171,6 +211,7 @@ async function handleSheetChange(sheetName: string) {
   if (!selectedFile.value && !activeSampleId.value) return
   errorPayload.value = null
   loading.value = true
+  activeDatasetId.value = null
   try {
     const info = await api.inspectExcel(
       { file: selectedFile.value, sampleId: activeSampleId.value },
@@ -186,20 +227,55 @@ async function handleSheetChange(sheetName: string) {
 }
 
 async function runAnalysis() {
-  if (!selectedFile.value && !activeSampleId.value) return
+  if (!selectedFile.value && !activeSampleId.value && !activeDatasetId.value) return
   errorPayload.value = null
   loading.value = true
   try {
     result.value = await api.analyzeExcel(
-      { file: selectedFile.value, sampleId: activeSampleId.value },
+      {
+        file: selectedFile.value,
+        sampleId: activeSampleId.value,
+        datasetId: activeDatasetId.value,
+      },
       config.value
     )
   } catch (err) {
+    if (isCacheExpiredError(err) && (selectedFile.value || activeSampleId.value)) {
+      try {
+        await repopulateCache()
+        result.value = await api.analyzeExcel(
+          {
+            file: selectedFile.value,
+            sampleId: activeSampleId.value,
+            datasetId: activeDatasetId.value,
+          },
+          config.value
+        )
+        return
+      } catch (retryErr) {
+        result.value = null
+        errorPayload.value = extractStructuredApiError(retryErr)
+        return
+      }
+    }
     result.value = null
     errorPayload.value = extractStructuredApiError(err)
   } finally {
     loading.value = false
   }
+}
+
+async function handleChartRangeSelected(range: SelectedTimeRange) {
+  config.value.time_start_s = range.start
+  config.value.time_end_s = range.end
+  await runAnalysis()
+}
+
+async function handleResetRange() {
+  cancelPicking()
+  config.value.time_start_s = null
+  config.value.time_end_s = null
+  await runAnalysis()
 }
 
 async function handleTrimShock(suggestedEndS: number) {
@@ -215,19 +291,41 @@ async function handleApplyIceOffsets(payload: { substanceOffset: number; bathOff
 }
 
 async function handleExportCsv() {
-  if (!selectedFile.value && !activeSampleId.value) return
+  if (!selectedFile.value && !activeSampleId.value && !activeDatasetId.value) return
   errorPayload.value = null
+  const baseName = (selectedFile.value?.name || inspection.value?.filename || 'analisis').replace(
+    /\.[^.]+$/,
+    ''
+  )
   try {
-    const baseName = (selectedFile.value?.name || inspection.value?.filename || 'analisis').replace(
-      /\.[^.]+$/,
-      ''
-    )
     await api.exportCsv(
-      { file: selectedFile.value, sampleId: activeSampleId.value },
+      {
+        file: selectedFile.value,
+        sampleId: activeSampleId.value,
+        datasetId: activeDatasetId.value,
+      },
       config.value,
       `${baseName}_limpio_polars.csv`
     )
   } catch (err) {
+    if (selectedFile.value || activeSampleId.value) {
+      try {
+        await repopulateCache()
+        await api.exportCsv(
+          {
+            file: selectedFile.value,
+            sampleId: activeSampleId.value,
+            datasetId: activeDatasetId.value,
+          },
+          config.value,
+          `${baseName}_limpio_polars.csv`
+        )
+        return
+      } catch (retryErr) {
+        errorPayload.value = extractStructuredApiError(retryErr)
+        return
+      }
+    }
     errorPayload.value = extractStructuredApiError(err)
   }
 }

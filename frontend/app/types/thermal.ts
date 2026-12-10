@@ -8,6 +8,7 @@ export interface HealthResponse {
   status: string
   python_version: string
   polars_version: string
+  cached_datasets?: number
 }
 
 export interface SampleFileInfo {
@@ -27,6 +28,7 @@ export interface ColumnMapping {
 }
 
 export interface ExcelInspectResponse {
+  dataset_id: string
   filename: string
   file_format: SupportedFileFormat
   sheet_names: string[]
@@ -181,6 +183,8 @@ export interface DatasetSummary {
   used_smooth_window: number
   used_slope_threshold_c_per_min: number
   gap_threshold_s: number
+  cache_hit: boolean
+  processing_time_ms: number
   columns_used: ColumnMapping
 }
 

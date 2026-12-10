@@ -11,6 +11,7 @@ import type {
 export interface ExcelSourceInput {
   file: File | null
   sampleId: string | null
+  datasetId?: string | null
 }
 
 // --- ISP: interfaces segregadas de acceso a API ---
@@ -57,6 +58,7 @@ export interface MainChartRenderConfig {
   showRaw: boolean
   breakOnGaps: boolean
   theme: ThemeMode
+  pickStartTimeS?: number | null
 }
 
 export interface MainChartOptionBuilder {
@@ -72,6 +74,7 @@ export interface SecondaryChartStrategy {
   buildOption(
     result: ThermalAnalysisResponse,
     breakOnGaps?: boolean,
-    theme?: ThemeMode
+    theme?: ThemeMode,
+    pickStartTimeS?: number | null
   ): EChartsOption
 }

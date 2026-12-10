@@ -8,6 +8,7 @@ class HealthResponse(BaseModel):
     status: str
     python_version: str
     polars_version: str
+    cached_datasets: int = 0
 
 
 class SampleFileInfo(BaseModel):
@@ -27,6 +28,7 @@ class ColumnMapping(BaseModel):
 
 
 class ExcelInspectResponse(BaseModel):
+    dataset_id: str
     filename: str
     file_format: Literal["xlsx", "xlsm", "xls", "csv"]
     sheet_names: list[str]
@@ -182,6 +184,8 @@ class DatasetSummary(BaseModel):
     used_smooth_window: int
     used_slope_threshold_c_per_min: float
     gap_threshold_s: float
+    cache_hit: bool = False
+    processing_time_ms: float = 0.0
     columns_used: ColumnMapping
 
 

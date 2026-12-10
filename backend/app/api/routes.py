@@ -10,11 +10,17 @@ from fastapi.responses import JSONResponse, Response
 
 from app.dependencies import (
     get_analysis_service,
+    get_dataset_cache,
     get_inspection_service,
     get_sample_repository,
 )
 from app.domain.exceptions import UnprocessableDatasetError
-from app.domain.interfaces import ExcelSource, SampleCatalogRepository
+from app.domain.interfaces import (
+    CachedTableEntry,
+    DatasetCacheRepository,
+    ExcelSource,
+    SampleCatalogRepository,
+)
 from app.schemas import (
     AnalysisParams,
     ExcelInspectResponse,
@@ -61,8 +67,27 @@ async def _resolve_source(
 
     raise HTTPException(
         status_code=400,
-        detail="Debes proporcionar un archivo (.xlsx, .xlsm, .xls o .csv) o un 'sample_id' válido.",
+        detail="Debes proporcionar un archivo (.xlsx, .xlsm, .xls o .csv), un 'sample_id' o un 'dataset_id' válido.",
     )
+
+
+async def _resolve_cached_or_source(
+    dataset_id: str | None,
+    sheet_name: str | None,
+    file: UploadFile | None,
+    sample_id: str | None,
+    dataset_cache: DatasetCacheRepository,
+    sample_repo: SampleCatalogRepository,
+) -> tuple[CachedTableEntry | None, ExcelSource | None, str]:
+    if dataset_id:
+        cached = dataset_cache.get(dataset_id, sheet_name=sheet_name)
+        if cached is not None:
+            return cached, None, cached.filename
+        if (file is None or not file.filename) and not sample_id:
+            raise HTTPException(status_code=404, detail="DATASET_CACHE_EXPIRED")
+
+    source, filename = await _resolve_source(file, sample_id, sample_repo)
+    return None, source, filename
 
 
 def _parse_analysis_params(
@@ -108,11 +133,14 @@ def _parse_analysis_params(
 
 
 @router.get("/health", response_model=HealthResponse)
-def health() -> HealthResponse:
+def health(
+    dataset_cache: Annotated[DatasetCacheRepository, Depends(get_dataset_cache)],
+) -> HealthResponse:
     return HealthResponse(
         status="ok",
         python_version=platform.python_version(),
         polars_version=pl.__version__,
+        cached_datasets=dataset_cache.size(),
     )
 
 
@@ -147,14 +175,28 @@ async def inspect_excel_endpoint(
 @router.post("/excel/analyze", response_model=ThermalAnalysisResponse)
 async def analyze_excel_endpoint(
     analysis_service: Annotated[ThermalAnalysisService, Depends(get_analysis_service)],
+    dataset_cache: Annotated[DatasetCacheRepository, Depends(get_dataset_cache)],
     sample_repo: Annotated[SampleCatalogRepository, Depends(get_sample_repository)],
     params: Annotated[AnalysisParams, Depends(_parse_analysis_params)],
     file: UploadFile | None = File(default=None),
     sample_id: str | None = Form(default=None),
+    dataset_id: str | None = Form(default=None),
 ) -> ThermalAnalysisResponse | JSONResponse:
     try:
-        source, filename = await _resolve_source(file, sample_id, sample_repo)
-        result, _ = analysis_service.analyze(source, filename=filename, params=params)
+        cached_entry, source, filename = await _resolve_cached_or_source(
+            dataset_id=dataset_id,
+            sheet_name=params.sheet_name,
+            file=file,
+            sample_id=sample_id,
+            dataset_cache=dataset_cache,
+            sample_repo=sample_repo,
+        )
+        result, _ = analysis_service.analyze(
+            source,
+            filename=filename,
+            params=params,
+            cached_entry=cached_entry,
+        )
         return result
     except UnprocessableDatasetError as exc:
         return _unprocessable_response(exc)
@@ -169,14 +211,28 @@ async def analyze_excel_endpoint(
 @router.post("/excel/export-csv")
 async def export_csv_endpoint(
     analysis_service: Annotated[ThermalAnalysisService, Depends(get_analysis_service)],
+    dataset_cache: Annotated[DatasetCacheRepository, Depends(get_dataset_cache)],
     sample_repo: Annotated[SampleCatalogRepository, Depends(get_sample_repository)],
     params: Annotated[AnalysisParams, Depends(_parse_analysis_params)],
     file: UploadFile | None = File(default=None),
     sample_id: str | None = Form(default=None),
+    dataset_id: str | None = Form(default=None),
 ) -> Response:
     try:
-        source, filename = await _resolve_source(file, sample_id, sample_repo)
-        payload, media_type, ext = analysis_service.export_analyzed(source, filename=filename, params=params)
+        cached_entry, source, filename = await _resolve_cached_or_source(
+            dataset_id=dataset_id,
+            sheet_name=params.sheet_name,
+            file=file,
+            sample_id=sample_id,
+            dataset_cache=dataset_cache,
+            sample_repo=sample_repo,
+        )
+        payload, media_type, ext = analysis_service.export_analyzed(
+            source,
+            filename=filename,
+            params=params,
+            cached_entry=cached_entry,
+        )
         stem = Path(filename).stem
         return Response(
             content=payload,
