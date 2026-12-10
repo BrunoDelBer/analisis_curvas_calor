@@ -26,7 +26,8 @@ function buildSharedMarkAreas(
 
 function buildSharedBaseOption(
   palette: ChartThemePalette,
-  leftPadding = 62
+  leftPadding = 62,
+  isPicking = false
 ): Pick<
   EChartsOption,
   'backgroundColor' | 'animationDuration' | 'grid' | 'tooltip' | 'legend' | 'xAxis' | 'dataZoom'
@@ -54,7 +55,9 @@ function buildSharedBaseOption(
       axisLabel: { color: palette.axisLabel },
       splitLine: { lineStyle: { color: palette.splitLineMinor } },
     },
-    dataZoom: [{ type: 'inside', xAxisIndex: 0 }],
+    dataZoom: [
+      { type: 'inside', xAxisIndex: 0, disabled: Boolean(isPicking) },
+    ],
   }
 }
 
@@ -93,7 +96,8 @@ export class DeltaTChartStrategy implements SecondaryChartStrategy {
     result: ThermalAnalysisResponse,
     breakOnGaps = true,
     theme: ThemeMode = 'light',
-    pickStartTimeS?: number | null
+    pickStartTimeS?: number | null,
+    isPicking = false
   ): EChartsOption {
     const palette = getChartThemePalette(theme)
     const dtData = buildGapAwarePoints(
@@ -103,7 +107,7 @@ export class DeltaTChartStrategy implements SecondaryChartStrategy {
       breakOnGaps
     )
     return {
-      ...buildSharedBaseOption(palette),
+      ...buildSharedBaseOption(palette, 62, isPicking),
       yAxis: {
         type: 'value',
         name: 'ΔT (°C)',
@@ -150,7 +154,8 @@ export class DerivativeChartStrategy implements SecondaryChartStrategy {
     result: ThermalAnalysisResponse,
     breakOnGaps = true,
     theme: ThemeMode = 'light',
-    pickStartTimeS?: number | null
+    pickStartTimeS?: number | null,
+    isPicking = false
   ): EChartsOption {
     const palette = getChartThemePalette(theme)
     const gapThresh = result.summary.gap_threshold_s
@@ -167,7 +172,7 @@ export class DerivativeChartStrategy implements SecondaryChartStrategy {
       breakOnGaps
     )
     return {
-      ...buildSharedBaseOption(palette, 68),
+      ...buildSharedBaseOption(palette, 68, isPicking),
       yAxis: {
         type: 'value',
         name: 'dT/dt (°C/min)',
@@ -224,7 +229,8 @@ export class PhaseFractionChartStrategy implements SecondaryChartStrategy {
     result: ThermalAnalysisResponse,
     breakOnGaps = true,
     theme: ThemeMode = 'light',
-    pickStartTimeS?: number | null
+    pickStartTimeS?: number | null,
+    isPicking = false
   ): EChartsOption {
     const palette = getChartThemePalette(theme)
     const phaseData = buildGapAwarePoints(
@@ -238,7 +244,7 @@ export class PhaseFractionChartStrategy implements SecondaryChartStrategy {
     const pickLines = buildPickMarkLine(pickStartTimeS, palette)
 
     return {
-      ...buildSharedBaseOption(palette),
+      ...buildSharedBaseOption(palette, 62, isPicking),
       yAxis: {
         type: 'value',
         name: 'Avance (%)',

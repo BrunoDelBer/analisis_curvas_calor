@@ -69,10 +69,12 @@ const { updateChart } = useSyncedEChart(
       props.result,
       props.breakOnGaps,
       theme.value,
-      isPicking.value ? firstPointS.value : null
+      isPicking.value ? firstPointS.value : null,
+      isPicking.value
     ),
   'thermal-sync',
   {
+    isPickingActive: () => isPicking.value,
     onPlotClick: (xVal) => {
       const range = recordClick(xVal)
       if (range) {
@@ -82,14 +84,26 @@ const { updateChart } = useSyncedEChart(
   }
 )
 
-watch([() => props.result, activeKey, () => props.breakOnGaps, theme, isPicking, firstPointS], () => {
-  updateChart()
+watch(
+  () => props.result,
+  () => {
+    updateChart(true)
+  }
+)
+
+watch([activeKey, () => props.breakOnGaps, theme, isPicking, firstPointS], () => {
+  updateChart(false)
 })
 </script>
 
 <style scoped>
 .chart-picking {
   cursor: crosshair;
+  user-select: none;
+}
+
+.chart-picking :deep(canvas) {
+  cursor: crosshair !important;
 }
 
 .chart-placeholder {

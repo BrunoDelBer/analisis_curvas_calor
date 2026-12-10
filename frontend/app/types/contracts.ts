@@ -58,6 +58,7 @@ export interface MainChartRenderConfig {
   showRaw: boolean
   breakOnGaps: boolean
   theme: ThemeMode
+  isPicking?: boolean
   pickStartTimeS?: number | null
 }
 
@@ -75,6 +76,7 @@ export interface SecondaryChartStrategy {
     result: ThermalAnalysisResponse,
     breakOnGaps?: boolean,
     theme?: ThemeMode,
-    pickStartTimeS?: number | null
+    pickStartTimeS?: number | null,
+    isPicking?: boolean
   ): EChartsOption
 }

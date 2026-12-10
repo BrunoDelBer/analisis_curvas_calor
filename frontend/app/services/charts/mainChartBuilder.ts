@@ -291,7 +291,11 @@ export class DualPt100MainChartBuilder implements MainChartOptionBuilder {
         splitLine: { lineStyle: { color: palette.splitLineMajor, type: 'dashed' } },
       },
       dataZoom: [
-        { type: 'inside', xAxisIndex: 0 },
+        {
+          type: 'inside',
+          xAxisIndex: 0,
+          disabled: Boolean(config.isPicking),
+        },
         {
           type: 'slider',
           xAxisIndex: 0,

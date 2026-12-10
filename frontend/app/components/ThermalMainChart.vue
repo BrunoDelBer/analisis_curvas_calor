@@ -46,13 +46,16 @@
 
     <div v-if="isPicking" class="picker-banner">
       <template v-if="firstPointS === null">
-        <strong>Paso 1 de 2:</strong> haz clic sobre cualquier punto de la gráfica para fijar el inicio del intervalo
+        <strong>Paso 1 de 2:</strong> haz clic sobre cualquier punto dentro de la gráfica para fijar el inicio
         <span class="picker-hint">(presiona <kbd>Esc</kbd> para cancelar)</span>.
       </template>
       <template v-else>
         <strong>Inicio fijado en <span class="mono">{{ firstPointS.toFixed(1) }} s</span> — Paso 2 de 2:</strong>
         haz clic en el segundo punto para centrar el análisis entre ambos clics.
       </template>
+      <span v-if="hoverTimeS !== null" class="badge badge-neutral mono">
+        Cursor: {{ hoverTimeS.toFixed(1) }} s
+      </span>
       <span v-if="validationMsg" class="picker-warn">{{ validationMsg }}</span>
     </div>
 
@@ -95,6 +98,7 @@ const { isPicking, firstPointS, validationMsg, togglePicking, cancelPicking, rec
 
 const chartEl = ref<HTMLElement | null>(null)
 const showRaw = ref(false)
+const hoverTimeS = ref<number | null>(null)
 
 const { updateChart } = useSyncedEChart(
   chartEl,
@@ -103,13 +107,19 @@ const { updateChart } = useSyncedEChart(
       showRaw: showRaw.value,
       breakOnGaps: breakOnGaps.value,
       theme: theme.value,
+      isPicking: isPicking.value,
       pickStartTimeS: isPicking.value ? firstPointS.value : null,
     }),
   'thermal-sync',
   {
+    isPickingActive: () => isPicking.value,
+    onPlotHover: (xVal) => {
+      hoverTimeS.value = xVal
+    },
     onPlotClick: (xVal) => {
       const range = recordClick(xVal)
       if (range) {
+        hoverTimeS.value = null
         emit('select-range', range)
       }
     },
@@ -130,8 +140,15 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeyDown)
 })
 
-watch([() => props.result, showRaw, breakOnGaps, theme, isPicking, firstPointS], () => {
-  updateChart()
+watch(
+  () => props.result,
+  () => {
+    updateChart(true)
+  }
+)
+
+watch([showRaw, breakOnGaps, theme, isPicking, firstPointS], () => {
+  updateChart(false)
 })
 </script>
 
@@ -177,6 +194,11 @@ watch([() => props.result, showRaw, breakOnGaps, theme, isPicking, firstPointS],
 
 .chart-picking {
   cursor: crosshair;
+  user-select: none;
+}
+
+.chart-picking :deep(canvas) {
+  cursor: crosshair !important;
 }
 
 .chart-placeholder {
